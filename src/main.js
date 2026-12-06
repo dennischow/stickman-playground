@@ -25,6 +25,9 @@ import { readStorage, writeStorage } from './storage.js';
   const muteBtn = document.getElementById('muteBtn');
   const autonChk = document.getElementById('autonChk');
   const chaosBtn = document.getElementById('chaosBtn');
+  const chaosHud = document.getElementById('chaosHud');
+  const chaosHudTimer = document.getElementById('chaosHudTimer');
+  const chaosHudTeams = document.getElementById('chaosHudTeams');
   const sceneSelect = document.getElementById('sceneSelect');
   const cinematicBtn = document.getElementById('cinematicBtn');
   const toolbar = document.getElementById('toolbar');
@@ -74,6 +77,9 @@ import { readStorage, writeStorage } from './storage.js';
   let chaosAutoEnded = false;
   let chaosAlliance = null;
   let chaosAllianceCd = 0;
+  let chaosStartedAt = 0;
+  let chaosHudTeamSig = '';
+  let chaosHudTimerText = '';
 
   const bg = '#f7f6f2';
 
@@ -2070,6 +2076,53 @@ import { readStorage, writeStorage } from './storage.js';
         : 'Chaos mode: cross-color pairs fight; leftovers hunt enemies; last team survives';
     }
     document.body.dataset.chaos = chaosOn ? 'on' : 'off';
+    syncChaosHud();
+  }
+
+  function syncChaosHud() {
+    if (!chaosHud) return;
+    if (!chaosOn) {
+      chaosHudTeamSig = '';
+      chaosHudTimerText = '';
+      return;
+    }
+
+    const secs = chaosStartedAt ? Math.max(0, Math.floor((performance.now() - chaosStartedAt) / 1000)) : 0;
+    const timerText = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    if (timerText !== chaosHudTimerText) {
+      chaosHudTimerText = timerText;
+      chaosHudTimer.textContent = timerText;
+    }
+    const teams = [...chaosTeamInfo().values()].sort((a, b) =>
+      b.members.length - a.members.length ||
+      chaosTeamName(a.color).localeCompare(chaosTeamName(b.color))
+    );
+    const sig = teams.map(t => `${t.key}:${t.members.length}`).join('|') + '|' +
+      (chaosAlliance ? `${chaosAlliance.a}>${chaosAlliance.target}<${chaosAlliance.b}` : '');
+    if (sig === chaosHudTeamSig) return;
+    chaosHudTeamSig = sig;
+    const chips = teams.map(team => {
+      const allied = !!chaosAlliance &&
+        (team.key === chaosAlliance.a || team.key === chaosAlliance.b);
+      const name = chaosTeamName(team.color);
+      const chip = document.createElement('span');
+      chip.className = allied ? 'chaos-team allied' : 'chaos-team';
+      chip.title = allied
+        ? `${name} — ${team.members.length} alive · allied with ${chaosTeamName(team.key === chaosAlliance.a ? chaosAlliance.b : chaosAlliance.a)} against ${chaosTeamName(chaosAlliance.target)}`
+        : `${name} — ${team.members.length} alive`;
+      const dot = document.createElement('i');
+      dot.className = 'chaos-dot';
+      dot.style.setProperty('--team', team.key);
+      const nameEl = document.createElement('span');
+      nameEl.className = 'chaos-name';
+      nameEl.textContent = name;
+      const countEl = document.createElement('span');
+      countEl.className = 'chaos-count';
+      countEl.textContent = team.members.length;
+      chip.append(dot, nameEl, countEl);
+      return chip;
+    });
+    chaosHudTeams.replaceChildren(...chips);
   }
 
   function setChaos(on, quiet = false) {
@@ -2080,6 +2133,9 @@ import { readStorage, writeStorage } from './storage.js';
     chaosAlliance = null;
     chaosAllianceCd = 0;
     if (chaosOn) {
+      chaosStartedAt = performance.now();
+      chaosHudTeamSig = '';
+      chaosHudTimerText = '';
       chaosAutoEnded = false;
       cancelFightPick();
       cancelChat();
@@ -2108,6 +2164,9 @@ import { readStorage, writeStorage } from './storage.js';
       updateChaos(0);
     } else {
       chaosAutoEnded = !!quiet;
+      chaosStartedAt = 0;
+      chaosHudTeamSig = '';
+      chaosHudTimerText = '';
       chaosResultT = 0;
       chaosHadMultipleTeams = false;
       for (const f of [...figures]) {
@@ -6203,6 +6262,7 @@ import { readStorage, writeStorage } from './storage.js';
         fullText
       );
     }
+    syncChaosHud();
   }
 
   function rgbToHex(c) {
